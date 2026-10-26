@@ -124,12 +124,47 @@ _refresh_snap() {
     fi
 }
 
+_reinstall_file() {
+    local file=$1 package dir
+    declare -gA _reinstalled_files
+    [[ ${_reinstalled_files[$file]:-} ]] && return 0
+    _reinstalled_files[$file]=1
+    package=$(dpkg-query -S "$file" 2>/dev/null | awk -F': ' '{ print $1 }')
+    [[ $package ]] || return 0
+    (
+        cd "$DISTRIB"
+        apt-get download "$package"
+        dir=$(dpkg-query -W -f='${Package}_${Version}_${Architecture}' "$package")
+        dpkg-deb -x "$dir.deb" "$dir"
+        if [[ ! -f "$dir$file" ]]; then
+            _err "Package $MAGENTA$package$RED does not contain $BLUE$file$RED"
+        fi
+        if [[ -f "$file" ]]; then
+            if ( set -x; colordiff "$file" "$dir$file" ); then
+                _log "File $BLUE$file$WHITE coincides with the original one"
+                exit 0
+            else
+                _log "The backup version of $BLUE$file$WHITE is saved"
+                cp -a --backup=numbered "$file" "$file.before-reinstall"
+            fi
+        else
+            _warn "File $BLUE$file$RED was missing"
+        fi
+        _log "Restore $BLUE$file$WHITE from $MAGENTA$package$WHITE"
+        cp "$dir$file" "$file"
+        _modified=1
+    ) || _err "Failed to restore $BLUE$file$RED"
+}
+
 _append() {
     unset _modified
     local header
     local file=$1
     shift
     mkdir -p "$(dirname "$file")"
+    if [[ $_reinstall ]]; then
+        _reinstall_file "$file"
+    fi
     # Write a header for all amendments to config files
     if [[ $(cut -d "/" -f2 <<< "$file") == etc ]]; then
         header="$HEADER: $(printf '%(%Y-%m-%d)T\n' -1)"

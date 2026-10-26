@@ -3,9 +3,23 @@
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"
 
-[[ $# -eq 0 ]] || { echo "Usage: ./$(basename "$0")"; exit 1; }
-[[ "$HOME" == /root ]] || _err "Run with sudo -H"
+print_help() {
+    cat << EOF
+Usage: ./$(basename "$0") [<options>]
+Options:
+  -r, --reinstall         Restore package configuration files before appending settings
+  -h, --help              Print this help
+EOF
+    exit 1
+}
 
+for arg; do case $arg in
+    -r|--reinstall)     _reinstall=1;;
+    -h|--help)          print_help;;
+    *)                  echo "Unknown option '$arg'."; print_help;;
+esac; done
+
+[[ "$HOME" == /root ]] || _err "Run with sudo -H"
 
 configure_swap() {
     _topic "Configure swap"
@@ -505,7 +519,7 @@ if [[ -t 1 ]]; then
             for host in $(_get_hosts); do
                 [[ "$(hostname)" == "$host" ]] && continue
                 #shellcheck disable=SC2029
-                ssh "$host" "$(realpath "$0")"
+                ssh "$host" "$(realpath "$0")" "$@"
             done
         else
             _ask_user "configure $(hostname)" || exit
