@@ -476,6 +476,15 @@ disable_unused_services() {
 
 fix_system_bugs() {
     _topic "Fix known unresolved system bugs"
+    # Ubuntu 26.04: ssh connection to hosts failed using LDAP authentication
+    # https://gitlab.com/apparmor/apparmor/-/merge_requests/2170
+    if [[ -f /etc/apparmor.d/unix-chkpwd ]]; then
+        _append /etc/apparmor.d/local/unix-chkpwd \
+            '/att/unix-chkpwd/run/nslcd/socket rw,'
+        if [[ $_modified ]]; then
+            apparmor_parser -r /etc/apparmor.d/unix-chkpwd
+        fi
+    fi
     # https://unix.stackexchange.com/a/496519/364211
     _symlink /etc/polkit-1/localauthority/50-local.d/color.pkla
     if [[ $_modified ]]; then
