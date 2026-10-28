@@ -297,8 +297,7 @@ install_software() {
         htop pdsh clusterssh ganglia-monitor ncdu nmap mesa-utils mailutils net-tools gpustat \
         lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
     # Configure pdsh
-    _append /etc/profile.d/pdsh.sh "export PDSH_RCMD_TYPE=ssh" "export WCOLL=$CONFIG/hosts"
-    _append /etc/bash.bashrc ". /etc/profile.d/pdsh.sh"
+    _append /etc/environment "export PDSH_RCMD_TYPE=ssh" "export WCOLL=$CONFIG/hosts"
     # Configure ganglia-monitor
     _copy /etc/ganglia/gmond.conf
     [[ $_modified ]] && _restart_daemon ganglia-monitor
