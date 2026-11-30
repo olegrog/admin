@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/bin/bash
+set -e
 
 print_help() {
     cat << EOF
@@ -57,11 +58,11 @@ register_user() {
     fi
     _topic "Register a new user"
     _log "Add an UNIX user"
-    _append /etc/adduser.conf "NAME_REGEX='^[a-z]\.[a-z]+$'"
+    _append /etc/adduser.conf 'NAME_REGEX="^[a-z]\.[a-z]+$"'
     adduser_options=(
         --disabled-password     # disable login until a password is set
         --shell "/bin/bash"     # otherwise /usr/sbin/nologin is used
-        --ingroup "$group"
+        --gid "$gid"
         --firstuid "$firstuid"  # avoid intersection of UNIX and LDAP users
         --gecos "${first_name^} ${last_name^}"
     )
@@ -75,8 +76,12 @@ register_user() {
     # Force user to set password during the first login
     passwd -e "$user"
     _log "Migrate the UNIX user to LDAP"
-    /usr/share/migrationtools/migrate_passwd.pl <(grep "$user" /etc/passwd) \
-        | ldapadd -v -x -D "cn=admin,$LDAP_BASE" -y /etc/ldap.secret
+    (
+        set -o pipefail
+        cd /etc/migrationtools
+        /usr/share/migrationtools/migrate_passwd.pl <(grep "$user" /etc/passwd) \
+            | ldapadd -v -x -D "cn=admin,$LDAP_BASE" -y /etc/ldap.secret
+    )
     userdel -f "$user"
     _restart_daemon_on_slave_hosts autofs
 }
@@ -110,11 +115,12 @@ create_local_home() {
     local dir="$LOCAL_HOME/$user"
     for host in $(_get_hosts); do
         [[ "$(hostname)" == "$host" ]] && continue
-        if ssh "$host" [[ -d $LOCAL_HOME ]]; then
-            _log "Make directory $BLUE$dir$WHITE at $GREEN$host$WHITE"
-            ssh "$host" mkdir -p "$dir"
-            ssh "$host" chown -R "$user:$group" "$dir"
-        fi
+        _log "Configure local home $BLUE$dir$WHITE at $GREEN$host$WHITE"
+        #shellcheck disable=SC2029
+        ssh "$host" "
+            if [ -d '$LOCAL_HOME' ]; then
+                mkdir -p '$dir' && chown -R '$user:$group' '$dir'
+            fi" || _err "Cannot configure local home $BLUE$dir$RED on $GREEN$host$RED"
     done
 }
 

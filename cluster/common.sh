@@ -314,21 +314,24 @@ _update_ssh_known_hosts() {
     local hosts=("$@")
     local home; home=$(_get_home "$user")
     local known_hosts="$home/.ssh/known_hosts"
-    local line
+    local line hostnames ip_address
     touch "$known_hosts"
     for host in "${hosts[@]}"; do
-        line=$(ssh-keyscan -t ecdsa-sha2-nistp256 "$host" 2> /dev/null)
+        read -r -a hostnames < <(getent -s ldap hosts "$host")
+        ip_address=${hostnames[0]}
+        line=$(ssh-keyscan -q -t ecdsa-sha2-nistp256 "$ip_address") \
+            || _err "Cannot get SSH host key for $GREEN$host$RED"
         if grep -Fq "$line" "$known_hosts"; then
             _warn "Remove the fingerprint of $GREEN$host$RED in $BLUE$known_hosts$RED"
             # Iterate over both ip and hostname
-            for hostname in $(getent -s ldap hosts | grep "$host"); do
+            for hostname in "${hostnames[@]}"; do
                 ssh-keygen -R "$hostname" -f "$known_hosts" > /dev/null 2>&1
             done
         fi
         _log "Add the fingerprint of $GREEN$host$WHITE to $BLUE$known_hosts$WHITE"
         # Iterate over both ip and hostname
-        for hostname in $(getent -s ldap hosts | grep "$host"); do
-            ssh-keyscan -t ecdsa-sha2-nistp256 "$hostname" >> "$known_hosts"
+        for hostname in "${hostnames[@]}"; do
+            printf '%s %s\n' "$hostname" "${line#* }" >> "$known_hosts"
         done
     done
     rm -f "$known_hosts.old"
