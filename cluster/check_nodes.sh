@@ -84,15 +84,21 @@ check_daemons() {
     done
 }
 
-check_ganglia() {
-    _log "Check ${CYAN}Ganglia$WHITE monitors"
-    readarray -t ghosts < <(gstat -al1 | cut -f1 -d' ')
+check_zabbix() {
+    _log "Check ${CYAN}Zabbix$WHITE server and agents"
+    command -v zabbix_get > /dev/null || _err "Install zabbix-server-mysql on the master host"
+    if ! systemctl is-active -q zabbix-server; then
+        _warn "Zabbix server is not active"
+        if [[ $fix ]]; then
+            _restart_daemon zabbix-server
+        fi
+    fi
     for host in $(_get_hosts); do
-        if [[ ! " ${ghosts[*]} " == *" $host "* ]]; then
-            _warn "Ganglia monitor doesn't work on $GREEN$host$RED"
+        if [[ $(zabbix_get -s "$host" -k agent.ping -t 3 2>/dev/null) != 1 ]]; then
+            _warn "Zabbix agent does not respond on $GREEN$host$RED"
             if [[ $fix ]]; then
-                _log "Trying to restart"
-                ssh "$host" systemctl restart ganglia-monitor
+                _log "Restart ${CYAN}zabbix-agent2$WHITE on $GREEN$host$WHITE"
+                ssh -n -o ConnectTimeout=5 "$host" systemctl restart zabbix-agent2
             fi
         fi
     done
@@ -141,7 +147,7 @@ check_free_space
 check_drivers
 check_systemd
 check_daemons teamviewerd anydesk slurmd
-check_ganglia
+check_zabbix
 check_slurm
 check_snap
 

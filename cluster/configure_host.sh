@@ -1,4 +1,6 @@
-#!/bin/bash -e
+#!/bin/bash
+set -e
+set -o pipefail
 
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"
@@ -274,6 +276,117 @@ install_nvidia_drivers() {
     nvidia-smi || _warn "NVidia driver is not used. Try to reboot"
 }
 
+configure_zabbix_server() {
+    _topic "Configure Zabbix server"
+    _install --collection=Zabbix \
+        mysql-server zabbix-server-mysql zabbix-frontend-php \
+        apache2 libapache2-mod-php php-mysql openssl
+    systemctl enable --now mysql
+
+    local credentials=/etc/zabbix/zabbix_server.conf.d/cluster.conf
+    local frontend=/etc/zabbix/zabbix.conf.php
+    local password database dbversion
+    local zabbix_changed= apache_changed=
+    if [[ -f $credentials ]]; then
+        password=$(sed -n 's/^DBPassword=//p' "$credentials")
+        [[ $password ]] || _err "DBPassword is missing in $credentials"
+    else
+        database=$(mysql -NBe "SHOW DATABASES LIKE 'zabbix'") \
+            || _err "Cannot connect to the local MySQL server"
+        [[ ! $database ]] || _err "Configure the existing Zabbix credentials in $credentials"
+        password=$(openssl rand -hex 24)
+        (umask 027; printf 'DBPassword=%s\n' "$password" > "$credentials")
+        chown root:zabbix "$credentials"
+        zabbix_changed=1
+    fi
+    mysql <<EOF
+CREATE DATABASE IF NOT EXISTS zabbix CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER IF NOT EXISTS 'zabbix'@'localhost' IDENTIFIED BY '$password';
+GRANT ALL ON zabbix.* TO 'zabbix'@'localhost';
+EOF
+    dbversion=$(mysql -NBe "SHOW TABLES LIKE 'dbversion'" zabbix) \
+        || _err "Cannot check the Zabbix database schema"
+    if [[ ! $dbversion ]]; then
+        _log "Initialize the Zabbix database"
+        zcat /usr/share/zabbix-server-mysql/{schema,images,data}.sql.gz | mysql zabbix
+        zabbix_changed=1
+    fi
+    if [[ ! -f $frontend ]]; then
+        (umask 027
+         sed "s/\['PASSWORD'\].*= '';/['PASSWORD'] = '$password';/" \
+             /usr/share/zabbix/conf/zabbix.conf.php.example > "$frontend")
+        chown root:www-data "$frontend"
+        apache_changed=1
+    fi
+    # The Ubuntu package still names PHP 8.2 here; use the loaded PHP module.
+    local apache_conf=/etc/apache2/conf-available/zabbix-frontend-php.conf
+    local php_module='<IfModule mod_php[0-9.]*\.c>'
+    if grep -q "$php_module" "$apache_conf"; then
+        sed -i "s/$php_module/<IfModule php_module>/" "$apache_conf"
+        apache_changed=1
+    fi
+    # Backport ZBX-27513: PHP 8.5 deprecates null array keys (fixed in Zabbix 7.0.31).
+    #shellcheck disable=SC2016
+    local widget_check='!array_key_exists($widget_last_type, $known_widgets)'
+    local dashboard=/usr/share/zabbix/include/classes/helpers/CDashboardHelper.php
+    if grep -Fq "if ($widget_check)" "$dashboard"; then
+        sed -i "s/if ($widget_check)/if (\$widget_last_type === null || $widget_check)/" \
+            "$dashboard"
+        apache_changed=1
+    fi
+    # Top hosts columns can omit their optional base color.
+    local top_hosts=/usr/share/zabbix/widgets/tophosts/views/widget.view.php
+    local base_color="\$column_config['base_color']"
+    if grep -Fq "\$color = $base_color;" "$top_hosts" &&
+        ! grep -Fq "$base_color ??= '';" "$top_hosts"; then
+        sed -i "/[$]color = .*base_color.*;/s/^[[:blank:]]*/&$base_color ??= '';\n&/" "$top_hosts"
+        apache_changed=1
+    fi
+    # Apache denies executable memory, which prevents PCRE JIT from running.
+    _append /etc/apache2/conf-available/zabbix-cluster.conf \
+        "ServerName $(hostname -s).$DOMAIN_NAME" \
+        "<Directory /usr/share/zabbix>" \
+        "    php_flag pcre.jit Off" \
+        "</Directory>"
+    if [[ $_modified || ! -e /etc/apache2/conf-enabled/zabbix-frontend-php.conf ||
+        ! -e /etc/apache2/conf-enabled/zabbix-cluster.conf ]]; then
+        a2enconf zabbix-frontend-php zabbix-cluster
+        apache_changed=1
+    fi
+    if [[ $apache_changed ]]; then
+        apache2ctl configtest
+    fi
+    systemctl enable --now zabbix-server apache2
+    if [[ $zabbix_changed ]]; then
+        _restart_daemon zabbix-server
+    fi
+    if [[ $apache_changed ]]; then
+        systemctl reload apache2
+    fi
+    _log "Zabbix dashboard: http://$SERVER/zabbix/"
+}
+
+configure_zabbix() {
+    _topic "Configure Zabbix monitoring"
+    _install zabbix-agent2
+    if _is_master; then
+        configure_zabbix_server
+    fi
+
+    local conf=/etc/zabbix/zabbix_agent2.d/cluster.conf
+    _append "$conf" \
+        "Server=127.0.0.1,::1,$SERVER" \
+        "ServerActive=$SERVER" \
+        "Hostname=$(hostname -s)" \
+        "HostMetadata=CMT-cluster"
+
+    zabbix_agent2 -T -c /etc/zabbix/zabbix_agent2.conf
+    if [[ $_modified ]]; then
+        _restart_daemon zabbix-agent2
+    fi
+    systemctl enable --now zabbix-agent2
+}
+
 install_software() {
     _topic "Install software"
     local kernel_version
@@ -294,13 +407,10 @@ install_software() {
     debconf-set-selections <<< "postfix postfix/main_mailer_type string 'Internet Site'"
     debconf-set-selections <<< "postfix postfix/mailname string $(hostname).$DOMAIN_NAME"
     _install --collection=Diagnostic \
-        htop pdsh clusterssh ganglia-monitor ncdu nmap mesa-utils mailutils net-tools gpustat \
+        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat \
         lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
     # Configure pdsh
     _append /etc/environment "export PDSH_RCMD_TYPE=ssh" "export WCOLL=$CONFIG/hosts"
-    # Configure ganglia-monitor
-    _copy /etc/ganglia/gmond.conf
-    [[ $_modified ]] && _restart_daemon ganglia-monitor
     # Enable sysstat data collection
     _append /etc/default/sysstat 'ENABLED="true"'
     [[ $_modified ]] && _restart_daemon sysstat
@@ -396,16 +506,6 @@ install_software_on_master_host() {
     #_append /etc/mdadm/mdadm.conf "$(mdadm --detail --scan)"
     fstype="$(blkid -o value -s TYPE "$device")"
     _append /etc/fstab "$device\t/home\t$fstype\tdefaults,usrquota\t0\t2"
-
-    ### Ganglia ###
-    _install gmetad ganglia-webfrontend rrdtool
-    # Bugfix: https://github.com/ganglia/ganglia-web/issues/361
-    # Ganglia-webfrontend 3.7.5 is not compatible with php8+, therefore we install php7.4 from ppa
-    sudo add-apt-repository -y ppa:ondrej/php
-    _install libapache2-mod-php7.4 php7.4-xml
-    a2dismod php*
-    a2enmod php7.4
-    _restart_daemon apache2
 
     ### LDAP ###
     # NB: backup is stores in /var/lib/ldap-account-manager/config/
@@ -556,6 +656,7 @@ if _has_gpu; then
     install_nvidia_drivers
 fi
 install_software
+configure_zabbix
 install_proprietary_software
 activate_opt_software
 disable_unused_services
