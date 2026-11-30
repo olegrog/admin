@@ -407,7 +407,7 @@ install_software() {
     debconf-set-selections <<< "postfix postfix/main_mailer_type string 'Internet Site'"
     debconf-set-selections <<< "postfix postfix/mailname string $(hostname).$DOMAIN_NAME"
     _install --collection=Diagnostic \
-        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat \
+        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat lastlog2 \
         lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
     # Configure pdsh
     _append /etc/environment "export PDSH_RCMD_TYPE=ssh" "export WCOLL=$CONFIG/hosts"

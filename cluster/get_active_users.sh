@@ -67,10 +67,10 @@ pdsh -w "$(_gpu_hosts)" gpustat --no-header --color -P --gpuname-width 20 | awk 
 echo; _topic "Last login"
 
 lastlog_range() {
-    lastlog -b"$1" -t"$2" | grep -v Latest | grep -v root
+    lastlog2 -b"$1" -t"$2" | grep -v Latest | grep -v root
 }
 (
-lastlog -b0 -t1 | head -1
+lastlog2 -b0 -t1 | head -1
 echo -en "$GREEN"; lastlog_range 0 1
 echo -en "$YELLOW"
 for i in $(seq 9); do
