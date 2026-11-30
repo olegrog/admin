@@ -394,11 +394,11 @@ install_software() {
         grep -oE "[0-9][0-9\.-]+-generic"  | sort -V | tail -1)
 
     _install --collection=Auxiliary \
-        ack ripgrep vim ranger tcl kdiff3 meld locate tldr tmux at pv source-highlight mc jq
+        ack ripgrep vim ranger tcl kdiff3 meld locate tmux at pv source-highlight mc jq
     _install --collection=Repository \
         aptitude software-properties-common snapd
     _install --collection="from Snap" --snap \
-        chromium telegram-desktop vlc shellcheck julia codium firefox aws-cli nvim sublime-text
+        chromium telegram-desktop vlc shellcheck julia codium firefox aws-cli nvim sublime-text tldr
     _refresh_snap julia edge
     _install --collection="Remote desktop" \
         ubuntu-gnome-desktop xrdp tigervnc-standalone-server xfce4-session
@@ -419,9 +419,9 @@ install_software() {
         libc++-dev libc++abi-dev lldb llvm
     _install --collection=Development \
         valgrind git git-lfs subversion cmake flex build-essential doxygen pax-utils ninja-build \
-        gcovr google-perftools bazel-bootstrap mercurial elfutils
+        gcovr bazel-bootstrap mercurial elfutils
     _install --collection=Multimedia \
-        ffmpeg imagemagick smpeg-plaympeg libcanberra-gtk-module vulkan-tools
+        ffmpeg imagemagick smpeg-plaympeg vulkan-tools
     _install --collection=Visualization \
         gnuplot graphviz
     _install --collection="Scientific tools" \
@@ -435,9 +435,10 @@ install_software() {
         octave-miscellaneous octave-msh octave-nlopt octave-nurbs octave-optiminterp \
         octave-parallel octave-splines octave-strings octave-struct octave-tsa
     _install --collection=Python \
-        python3 python3-pip jupyter python-is-python3
+        python3 python3-pip jupyter python-is-python3 pipx pylint \
+        python3-numpy python3-scipy python3-sympy python3-matplotlib python3-mpi4py
     _install --collection="Python libraries" --pip \
-        numpy scipy sympy matplotlib scikit-learn numba pylint flake8 yapf mpi4py
+        scikit-learn numba flake8 yapf nvidia-ml-py
     if _has_gpu; then
         debconf-set-selections <<< "nvidia-cudnn nvidia-cudnn/question select I Agree"
         debconf-set-selections <<< "nvidia-cudnn nvidia-cudnn/license note"
@@ -479,7 +480,7 @@ install_software() {
     _install --collection="for Siesta" libnetcdff-dev
     java_version=$(java --version | head -1 | cut -d' ' -f2 | cut -d. -f1)
     _install --collection="for Abaqus" \
-        csh openjdk-"$java_version"-jre libstdc++5 libxm4 mksh
+        csh openjdk-"$java_version"-jre libxm4 mksh
 }
 
 # This function is currently not used, but contains details of master host configuration
