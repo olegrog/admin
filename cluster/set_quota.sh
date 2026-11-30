@@ -10,12 +10,22 @@ Options:
   --hard=<size>           Set a hard user limit
   --group=<group>         Set a quota for all users that belong to this group
   --user=<user>           Set a quota for the specified user only
-  --dump                  Dump all quotes instead
+  --dump                  Show current quotas
   --yes                   Automatic yes to prompts
   --help                  Print this help
 EOF
     exit 1;
 }
+
+print_quota_report() (
+    set -o pipefail
+    local columns='User,Used,Soft,Hard,Warn,Grace,Inodes'
+    columns+=',Inode soft,Inode hard,Inode warn,Inode grace'
+    printf 'User quotas on %s\n' "$dir"
+    xfs_quota -x -c 'report -ubih -N' "$dir" |
+        gawk -v FPAT='[[][^]]*[]]|[^[:space:]]+' -v OFS='\t' 'NF { $1 = $1; print }' |
+        column -t -s $'\t' -N "$columns" -R 2,3,4,5,7,8,9,10
+)
 
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"
@@ -34,7 +44,7 @@ for arg; do case $arg in
     -h=*|--hard=*)      hard="${arg#*=}";;
     -g=*|--group=*)     group="${arg#*=}";;
     -u=*|--user=*)      user="${arg#*=}";;
-    -d|--dump)          repquota -s "$dir"; exit;;
+    -d|--dump)          print_quota_report; exit;;
     -y|--yes)           _assume_yes=1;;
     -h|--help)          print_help;;
     -*)                 echo "Unknown option '$arg'."; print_help;;
@@ -49,19 +59,21 @@ else
     users=$(_get_users)
 fi
 
-if [[ $(numfmt --from=iec "$soft") -gt $(numfmt --from=iec "$hard") ]]; then
-    _err "The soft limit should be larger than the hard one"
-fi
+# Keep interpreting unsuffixed limits as KiB.
+[[ $soft =~ ^[0-9]+$ ]] && soft+=K
+[[ $hard =~ ^[0-9]+$ ]] && hard+=K
+soft_bytes=$(numfmt --from=iec "$soft")
+hard_bytes=$(numfmt --from=iec "$hard")
+[[ $soft_bytes -le $hard_bytes ]] || _err "The soft limit cannot exceed the hard limit"
 
 _ask_user "set quota $soft/$hard for $user?" || exit
 
-_install quota
-[ -f "$dir/aquota.user" ] || quotacheck -um "$dir"
-[[ $(quotaon -pu "$dir" | awk '{ print $NF }') == on ]] || quotaon -v "$dir"
+_install xfsprogs
 for user in $users; do
     if groups "$user" | grep -qw "$group"; then
-        setquota -u "$user" "$soft" "$hard" 0 0 "$dir"
+        uid=$(id -u -- "$user")
+        xfs_quota -x -c "limit -u bsoft=$soft_bytes bhard=$hard_bytes isoft=0 ihard=0 $uid" "$dir"
         _log "Quota for $GREEN$user$NC is changed"
     fi
 done
-repquota -s "$dir"
+print_quota_report
