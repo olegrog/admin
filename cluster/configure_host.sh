@@ -7,7 +7,7 @@ print_help() {
     cat << EOF
 Usage: ./$(basename "$0") [<options>]
 Options:
-  -r, --reinstall         Restore package configuration files before appending settings
+  -r, --reinstall         Restore config files and update pip/local deb packages
   -h, --help              Print this help
 EOF
     exit 1

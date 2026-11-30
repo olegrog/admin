@@ -41,21 +41,22 @@ _check_if_dir_exists() { [[ -d "$1" ]] || _err "Directory $BLUE$1$RED is absent"
 
 _install() {
     unset _installed_now
-    local pip_list
+    local pip_list reinstall
     declare -a packages not_installed
     status_cmd() { dpkg -s "$1" | grep -Eq 'Status.*installed'; }
-    install_cmd() { apt-get install -y --no-remove "$1"; }
+    install_cmd() { apt-get install -y --no-remove ${reinstall:+--reinstall} "$1"; }
 
     for arg; do case $arg in
         --collection=*) local collection=${arg#*=};;
         --use-opt) local use_opt=1;;
-        --deb-from-distrib) local deb_from_distrib=1;;
+        --deb-from-distrib) local deb_from_distrib=1; reinstall=$_reinstall;;
         --snap) status_cmd() { snap list "$1"; }
                 install_cmd() { snap install --classic "$1"; }
                 ;;
         # flag -i used since some libraries are capitalized
         --pip)  status_cmd() { grep -qi "$1==" <<< "$pip_list";  }
-                install_cmd() { pip3 install --break-system-packages "$1"; }
+                install_cmd() { pip3 install --break-system-packages ${reinstall:+--upgrade} "$1"; }
+                reinstall=$_reinstall
                 pip_list=$(pip3 freeze)
                 ;;
         *) packages+=("$arg");;
@@ -64,12 +65,12 @@ _install() {
     for pkg in "${packages[@]}"; do
         local pkg_name="$pkg"
         if [[ $deb_from_distrib ]]; then
-            pattern="$pkg"
+            pattern="$pkg*"
             pkg=$(find "$DISTRIB" -name "$pattern" | tail -1)
             [[ "$pkg" ]] || _err "Package $DISTRIB/$pattern is not found"
             pkg_name=$(dpkg-deb --field "$pkg" Package)
         fi
-        if status_cmd "$pkg_name" > /dev/null 2>&1; then
+        if [[ ! $reinstall ]] && status_cmd "$pkg_name" > /dev/null 2>&1; then
             if [[ -z "$collection" ]]; then
                 _log "Package $MAGENTA$pkg_name$WHITE is already installed"
             fi
