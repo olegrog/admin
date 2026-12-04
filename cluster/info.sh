@@ -100,7 +100,7 @@ if [[ ${#topics[@]} -eq 0 || ${topics[last-login]} ]]; then
         lastlog2 -b"$1" -t"$2" | grep -v Latest | grep -v root
     }
     (
-        lastlog2 -b0 -t1 | head -1
+        lastlog2 -b0 -t1 | sed -n '1p'
         echo -en "$GREEN"; lastlog_range 0 1
         echo -en "$YELLOW"
         for i in $(seq 9); do

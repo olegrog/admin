@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/bin/bash
+set -eo pipefail
 
 print_help() {
     cat << EOF
@@ -52,16 +53,16 @@ _block "Purge" "$(hostname)"
 _install apt-show-versions
 
 _log "Remove configuration files of the previously deleted packages"
-readarray -t packages < <(dpkg -l | grep "^rc" | awk '{print $2}')
+readarray -t packages < <(dpkg -l | awk '/^rc/ {print $2}')
 purge_packages
 
 _log "Remove obsolete packages including manually installed"
-readarray -t packages < <(apt-show-versions | grep 'No available version' | cut -f1 -d' ' \
-    | grep -v "$(uname -r)")
+readarray -t packages < <(apt-show-versions |
+    awk -v kernel="$(uname -r)" '/No available version/ && !index($1, kernel) {print $1}')
 purge_packages
 
 _log "Remove suspicious packages newer than version in the repository"
-readarray -t packages < <(apt-show-versions | grep "newer than version" | cut -f1 -d' ')
+readarray -t packages < <(apt-show-versions | awk '/newer than version/ {print $1}')
 purge_packages
 
 _log "Remove automatically installed but no longer needed packages"

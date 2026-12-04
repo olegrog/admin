@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/bin/bash
+set -eo pipefail
 
 print_help() {
     cat << EOF
@@ -50,7 +51,7 @@ check_systemd() {
     _log "Check systemd status"
     while read -r host stat; do
         _warn "Systemd is $stat on $GREEN$host$RED"
-    done < <(pdsh 'systemctl is-system-running' | grep -v running | sed 's/://')
+    done < <(pdsh 'systemctl is-system-running' | sed '/running/d; s/://')
 
     _log "Check whether systemd units are not broken"
     while read -r host unit state; do
@@ -72,7 +73,7 @@ check_daemons() {
     local hosts
     for daemon in "$@"; do
         _log "Check whether $CYAN$daemon$WHITE is active"
-        hosts=$(pdsh "systemctl is-active $daemon" | grep inactive | cut -f1 -d:)
+        hosts=$(pdsh "systemctl is-active $daemon" | awk -F: '/inactive/ {print $1}')
         for host in $hosts; do
             _warn "Daemon $daemon is not active on $GREEN$host$RED"
             if [[ $fix ]]; then
@@ -108,7 +109,7 @@ check_slurm() {
     local config="/etc/slurm/slurm.conf"
     _log "Check whether nodes are in ${CYAN}SLURM$WHITE"
     while read -r host; do
-        if ! sinfo --Node | grep -Fq "$host"; then
+        if ! sinfo --Node | grep -F "$host" > /dev/null; then
             _warn "Host $GREEN$host$RED is out of list"
             if [[ $fix ]]; then
                 _log "Trying to activate it"
@@ -117,7 +118,7 @@ check_slurm() {
             fi
         fi
     done < <(awk -F'[= ]' '/^NodeName=/ && !/FUTURE/ {print $2}' "$config")
-    for host in $(sinfo --Node | grep -E 'down|drain' | cut -f1 -d' '); do
+    for host in $(sinfo --Node | awk '/down|drain/ {print $1}'); do
         _warn "Host $GREEN$host$RED is down"
         if [[ $fix ]]; then
             _log "Trying to wake it"
@@ -132,7 +133,7 @@ check_snap()
     local hosts
     _log "Check that ${CYAN}SNAP$WHITE works properly"
     hosts=$(pdsh "chromium --version --user-data-dir=/home/$ADMIN/snap/chromium/current \
-        > /dev/null 2>&1; echo $?" | grep -v 0 | cut -d: -f1)
+        > /dev/null 2>&1; echo $?" | awk -F: '$2 + 0 != 0 {print $1}')
     for host in $hosts; do
         _warn "SNAP daemon have no access to $BLUE/home$RED on $GREEN$host$RED"
         if [[ $fix ]]; then

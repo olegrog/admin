@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/bin/bash
+set -eo pipefail
 
 print_help() {
     cat << EOF
@@ -18,7 +19,6 @@ EOF
 }
 
 print_quota_report() (
-    set -o pipefail
     local columns='User,Used,Soft,Hard,Warn,Grace,Inodes'
     columns+=',Inode soft,Inode hard,Inode warn,Inode grace'
     printf 'User quotas on %s\n' "$dir"
@@ -70,7 +70,7 @@ _ask_user "set quota $soft/$hard for $user?" || exit
 
 _install xfsprogs
 for user in $users; do
-    if groups "$user" | grep -qw "$group"; then
+    if groups "$user" | grep -w "$group" > /dev/null; then
         uid=$(id -u -- "$user")
         xfs_quota -x -c "limit -u bsoft=$soft_bytes bhard=$hard_bytes isoft=0 ihard=0 $uid" "$dir"
         _log "Quota for $GREEN$user$NC is changed"

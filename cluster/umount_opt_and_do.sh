@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/bin/bash
+set -eo pipefail
 
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"

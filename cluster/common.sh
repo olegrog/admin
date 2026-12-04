@@ -30,8 +30,8 @@ _failed() { echo -e "--$RED Failed!$NC" >&2; }
 _topic() { echo -e "===$YELLOW $* $NC"===; }
 _line() { printf '=%.0s' $(seq -7 ${#1}); printf '\n'; }
 _block() { _line "$1 $2"; echo -e "=== $1 $GREEN$2$NC ==="; _line "$1 $2"; }
-_is_master() { systemctl is-active -q slapd; } # Checks if LDAP server is active
-_has_gpu() { lspci -d 10de: | grep -qE "VGA|3D"; } # `10de` is the NVidia vendor code
+_is_master() { systemctl is-active -q slapd; }
+_has_gpu() { lspci -d 10de: | grep -E "VGA|3D" > /dev/null; }
 _get_home() { local user=$1; getent passwd "$user" | cut -d: -f6; }
 _get_hosts() { getent -s ldap hosts | awk '{ print $2 }'; }
 _gpu_hosts() { pdsh lspci -d 10de: | grep -E "VGA|3D" | awk -F: '{print $1}' | paste -sd, -; }
@@ -43,7 +43,7 @@ _install() {
     unset _installed_now
     local pip_list reinstall
     declare -a packages not_installed
-    status_cmd() { dpkg -s "$1" | grep -Eq 'Status.*installed'; }
+    status_cmd() { dpkg -s "$1" | grep -E 'Status.*installed' > /dev/null; }
     install_cmd() { apt-get install -y --no-remove ${reinstall:+--reinstall} "$1"; }
 
     for arg; do case $arg in
@@ -95,7 +95,8 @@ _install() {
                     systemctl is-active -q "$daemon" && systemctl stop "$daemon"
                     umount -l /opt || _err "Failed to umount $BLUE/mnt/opt$RED"
                     _log "Directory $BLUE/mnt/opt$WHITE is umounted"
-                    systemctl list-unit-files | grep -q "$daemon" && systemctl start "$daemon"
+                    systemctl list-unit-files | grep "$daemon" > /dev/null \
+                        && systemctl start "$daemon"
                 fi
             else
                 [[ $use_opt ]] && umount -l /opt
@@ -111,7 +112,7 @@ _install() {
 _purge() {
     local package=$1
     local goal=$2
-    if dpkg -s "$package" 2>/dev/null | grep -Eq 'Status.*installed'; then
+    if dpkg -s "$package" 2>/dev/null | grep -E 'Status.*installed' > /dev/null; then
         _log "Purge $MAGENTA$package$WHITE to $goal"
         apt-get purge -y "$package"
     fi
@@ -120,7 +121,7 @@ _purge() {
 _refresh_snap() {
     local package=$1
     local channel=$2
-    if ! snap info "$package" | grep -q "track.*$channel"; then
+    if ! snap info "$package" | grep "track.*$channel" > /dev/null; then
         snap refresh "--$channel" "$package"
     fi
 }
@@ -130,7 +131,7 @@ _reinstall_file() {
     declare -gA _reinstalled_files
     [[ ${_reinstalled_files[$file]:-} ]] && return 0
     _reinstalled_files[$file]=1
-    package=$(dpkg-query -S "$file" 2>/dev/null | awk -F': ' '{ print $1 }')
+    package=$(dpkg-query -S "$file" 2>/dev/null | awk -F': ' '{ print $1 }') || return 0
     [[ $package ]] || return 0
     (
         cd "$DISTRIB"
@@ -193,7 +194,7 @@ _remove_line() {
     [[ -z "$pattern" ]] && _err "An empty argument is provided"
     if grep -q "$pattern" "$file"; then
         tmp=$(mktemp)
-        grep -v "$pattern" "$file" > "$tmp"
+        grep -v "$pattern" "$file" > "$tmp" || [[ $? -eq 1 ]]
         colordiff "$file" "$tmp" || _log "Purge $BLUE$file$WHITE"
         cp "$tmp" "$file"; rm "$tmp"
     fi
@@ -359,7 +360,7 @@ _check_host_reachability() {
 _add_user_to_group() {
     local user=$1
     local group=$2
-    if ! id -nG "$user" | grep -Fq "$group"; then
+    if ! id -nG "$user" | grep -F "$group" > /dev/null; then
         _log "Add user $GREEN$user$WHITE to group $CYAN$group$WHITE"
         adduser "$user" "$group"
     fi
@@ -381,7 +382,7 @@ _postpone_daemon_after_mount() {
 
 _add_cron() {
     local cmd=$1
-    if ! crontab -l 2> /dev/null | grep -Fq "$cmd"; then
+    if ! crontab -l 2> /dev/null | grep -F "$cmd" > /dev/null; then
         _log "Add a new cron task"
         echo "$cmd" | crontab -
     fi

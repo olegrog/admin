@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -eo pipefail
 
 print_help() {
     cat << EOF
@@ -28,9 +28,10 @@ esac; done
 _is_master || _err "Run from the master host"
 
 # Check group
-getent group | grep -qE "^$group:" || _err "Group $CYAN$group$RED does not exist"
+getent group | grep -E "^$group:" > /dev/null \
+    || _err "Group $CYAN$group$RED does not exist"
 gid=$(getent group | grep -E "^$group:" | awk -F: '{ print $3 }')
-firstgid=$(getent -s ldap group | cut -d: -f3 | sort -n | head -1)
+firstgid=$(getent -s ldap group | cut -d: -f3 | sort -n | sed -n '1p')
 [[ "$gid" -ge "$firstgid"  ]] || _err "Group $CYAN$group$RED is not from LDAP"
 
 read -r first_name last_name <<< "${name[@]}"
@@ -43,7 +44,7 @@ user="${first_name::1}.$last_name"
 # Public key should be placed in this file
 pubkey="$(dirname "$0")/public_keys/$user.pem"
 face="$(dirname "$0")/faces/$user.jpg"
-firstuid=$(getent -s ldap passwd | cut -d: -f3 | sort -n | head -1)
+firstuid=$(getent -s ldap passwd | cut -d: -f3 | sort -n | sed -n '1p')
 
 [[ -f $pubkey ]] || _err "File $BLUE$pubkey$RED is not found"
 if [[ ! -f $face ]]; then
@@ -52,7 +53,7 @@ if [[ ! -f $face ]]; then
 fi
 
 register_user() {
-    if getent passwd | grep -q "$user"; then
+    if getent passwd | grep "$user" > /dev/null; then
         _warn "User $YELLOW$user$RED already exists"
         return
     fi
@@ -77,7 +78,6 @@ register_user() {
     passwd -e "$user"
     _log "Migrate the UNIX user to LDAP"
     (
-        set -o pipefail
         cd /etc/migrationtools
         /usr/share/migrationtools/migrate_passwd.pl <(grep "$user" /etc/passwd) \
             | ldapadd -v -x -D "cn=admin,$LDAP_BASE" -y /etc/ldap.secret

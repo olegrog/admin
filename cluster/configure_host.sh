@@ -1,6 +1,5 @@
 #!/bin/bash
-set -e
-set -o pipefail
+set -eo pipefail
 
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"
@@ -60,7 +59,7 @@ configure_swap() {
         swap_changed=1
     fi
     if [[ $swap_changed ]]; then
-        if swapon --show | tee /dev/stderr | grep -q .; then
+        if swapon --show | tee /dev/stderr | grep . > /dev/null; then
             _log "Swap is activated successfully"
         else
             _err "Swap is not activated"
@@ -124,7 +123,7 @@ configure_autofs() {
         _append "/etc/auto.$dir" "$(printf '%-4s%s\n' "*" "$SERVER:/$dir/&")"
     done
     if [[ $(find /home -maxdepth 1 | wc -l) -gt 1 ]]; then
-        if ! mount | grep -Fq "on /home "; then
+        if ! mount | grep -F "on /home " > /dev/null; then
             _log "Move $BLUE/home/*$WHITE to $BLUE/home_/$WHITE"
             mkdir -p /home_
             mv /home/* /home_
@@ -133,7 +132,7 @@ configure_autofs() {
     systemctl reload autofs
     for dir in "${nfs_mounts[@]}"; do
         _log "Wait until $BLUE/$dir$WHITE is mounted"
-        until mount | grep -Fq "/etc/auto.$dir"; do sleep 0.1; done
+        until mount | grep -F "/etc/auto.$dir" > /dev/null; do sleep 0.1; done
     done
 
     # If snapd started earlier than autofs, then snap applications failed to use the home directory
@@ -145,7 +144,7 @@ configure_autofs() {
 configure_admins() {
     _topic "Configure admin permissions"
     local admin_key
-    if ! groups $ADMIN | grep -q sudo; then
+    if ! groups $ADMIN | grep sudo > /dev/null; then
         _log "Add $GREEN$ADMIN$WHITE to sudoers"
         usermod -a -G sudo "$ADMIN"
     fi
@@ -168,7 +167,7 @@ configure_local_home() {
     if [[ -d "/sys/block/$root_device" \
         && "$(cat /sys/block/"$root_device"/queue/rotational)" -eq 0 ]]; then
         _log "System is installed on the SSD drive"
-        grep -v '^#' /etc/fstab | grep -Fq "$LOCAL_HOME" \
+        grep -v '^#' /etc/fstab | grep -F "$LOCAL_HOME" > /dev/null \
             || _err "There is no $BLUE$LOCAL_HOME$WHITE in $BLUE/etc/fstab$WHITE"
     fi
     for user in $(_get_users); do
@@ -261,7 +260,7 @@ install_nvidia_drivers() {
     local installed_versions best_version
 
     readarray -t installed_versions < <(dpkg-query --list "nvidia-driver-*" 2>/dev/null \
-        | grep "^ii" | grep -m1 -oE "nvidia-driver-[0-9]{3}" | cat)
+        | grep "^ii" | grep -oE "nvidia-driver-[0-9]{3}" | sed -n '1p')
     best_version="$(apt-cache search nvidia-driver \
         | grep -oE "nvidia-driver-[0-9]{3}" | sort -V | tail -1)"
 
@@ -478,7 +477,7 @@ install_software() {
     _install --collection="for VASP" \
         libfftw3-dev libhdf5-openmpi-dev libscalapack-openmpi-dev
     _install --collection="for Siesta" libnetcdff-dev
-    java_version=$(java --version | head -1 | cut -d' ' -f2 | cut -d. -f1)
+    java_version=$(java --version | sed -n '1p' | cut -d' ' -f2 | cut -d. -f1)
     _install --collection="for Abaqus" \
         csh openjdk-"$java_version"-jre libxm4 mksh
 }
