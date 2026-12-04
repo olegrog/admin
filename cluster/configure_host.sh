@@ -257,22 +257,33 @@ configure_slurm() {
 
 install_nvidia_drivers() {
     _topic "Install drivers"
-    local installed_versions best_version
+    local package version best_version running_version
+    local -a installed_packages=()
 
-    readarray -t installed_versions < <(dpkg-query --list "nvidia-driver-*" 2>/dev/null \
-        | grep "^ii" | grep -oE "nvidia-driver-[0-9]{3}" | sed -n '1p')
+    running_version=$(cat /sys/module/nvidia/version 2>/dev/null) || running_version=
+
+    # Real driver packages depend on kernel components. Transitional packages do not.
+    while read -r package version; do
+        installed_packages+=("$package")
+        version=${version#*:}
+        if [[ ${version%%-*} == "$running_version" ]]; then
+            _log "Loaded NVIDIA driver $running_version ($package)"
+        fi
+    done < <(dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Depends}\n' \
+        'nvidia-driver-*' 2>/dev/null |
+        awk -F '\t' '$1 ~ /^ii/ && $4 ~ /nvidia-kernel-common-/ { print $2, $3 }')
+
     best_version="$(apt-cache search nvidia-driver \
         | grep -oE "nvidia-driver-[0-9]{3}" | sort -V | tail -1)"
 
-    if [ ${#installed_versions[@]} -eq 0 ]; then
+    if [[ ${#installed_packages[@]} -eq 0 ]]; then
         _install "$best_version"
-    elif [[ ! " ${installed_versions[*]} " == *" ${best_version} "* ]]; then
-        for version in "${installed_versions[@]}"; do
-            _install "$version"
-        done
+    elif [[ " ${installed_packages[*]} " != *" $best_version "* &&
+            " ${installed_packages[*]} " != *" $best_version-"* ]]; then
         _warn "Available package $MAGENTA$best_version$RED is newer"
     fi
-    nvidia-smi || _warn "NVidia driver is not used. Try to reboot"
+    compgen -G '/proc/driver/nvidia/gpus/*/information' > /dev/null \
+        || _warn "NVIDIA driver is not used. Try to reboot"
 }
 
 configure_zabbix_server() {
