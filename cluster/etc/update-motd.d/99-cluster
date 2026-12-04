@@ -1,3 +1,18 @@
 #!/bin/sh
 
 printf 'Cluster monitoring: http://hilbert/zabbix/\n\n'
+
+cache=/run/cluster-motd-cpu
+[ ! -r "$cache" ] || cat "$cache"
+
+(
+    flock -n 9 || exit 0
+    if [ ! -f "$cache" ] || [ -z "$(find "$cache" -mmin -1 -print)" ]; then
+        PDSH_RCMD_TYPE=ssh WCOLL=/opt/_config/hosts \
+            timeout 5s ~o.rogozin/admin/cluster/info.sh --cpu > "$cache.new" &&
+            mv "$cache.new" "$cache"
+    fi
+) 9>"$cache.lock" </dev/null >/dev/null 2>&1 &
+
+printf '\nUse Slurm (sbatch or srun) to run jobs on the cluster.\n'
+printf 'More cluster details: ~o.rogozin/admin/cluster/info.sh\n'
