@@ -3,7 +3,7 @@ set -eo pipefail
 
 print_help() {
     cat << EOF
-Check operability of the nodes.
+Check operability of the hosts.
 
 Usage: ./$(basename "$0") [<options>]
 Options:
@@ -107,7 +107,7 @@ check_zabbix() {
 
 check_slurm() {
     local config="/etc/slurm/slurm.conf"
-    _log "Check whether nodes are in ${CYAN}SLURM$WHITE"
+    _log "Check whether hosts are in ${CYAN}SLURM$WHITE"
     while read -r host; do
         if ! sinfo --Node | grep -F "$host" > /dev/null; then
             _warn "Host $GREEN$host$RED is out of list"

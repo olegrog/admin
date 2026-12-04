@@ -56,7 +56,7 @@ update_configs() {
             FNR==NR { if (/NodeName=/) f=NR; next } 1;
             FNR==f { print "NodeName='"$host"' CPUs='"$ncores"' State=UNKNOWN" }
         ' "$slurm~" "$slurm~" > "$slurm~~"
-        # Add node to the last partition
+        # Add host to the last partition
         awk '
             FNR==NR { if ($0~/PartitionName=/) f=NR; next }
             FNR==f { $2=$2",'"$host"'" } 1
