@@ -39,6 +39,21 @@ _get_users() { getent -s ldap passwd | awk -F: '{ print $1 }'; }
 _check_if_file_exists() { [[ -f "$1" ]] || _err "File $BLUE$1$RED is absent"; }
 _check_if_dir_exists() { [[ -d "$1" ]] || _err "Directory $BLUE$1$RED is absent"; }
 
+_pip_is_current() {
+    local versions
+    versions=$(pip3 index versions --json "$1") || return 1
+    python3 -c '
+import json
+import sys
+
+from pip._vendor.packaging.version import Version
+
+package = json.load(sys.stdin)
+installed = package.get("installed_version")
+sys.exit(not installed or Version(installed) < Version(package["latest"]))
+' <<< "$versions"
+}
+
 _install() {
     unset _installed_now
     local pip_list reinstall
@@ -53,11 +68,15 @@ _install() {
         --snap) status_cmd() { snap list "$1"; }
                 install_cmd() { snap install --classic "$1"; }
                 ;;
-        # flag -i used since some libraries are capitalized
-        --pip)  status_cmd() { grep -qi "$1==" <<< "$pip_list";  }
-                install_cmd() { pip3 install --break-system-packages ${reinstall:+--upgrade} "$1"; }
-                reinstall=$_reinstall
-                pip_list=$(pip3 freeze)
+        --pip)  if [[ $_reinstall ]]; then
+                    status_cmd() { _pip_is_current "$1"; }
+                else
+                    status_cmd() { grep -qi "^$1==" <<< "$pip_list"; }
+                    pip_list=$(pip3 freeze)
+                fi
+                install_cmd() {
+                    pip3 install --break-system-packages ${_reinstall:+--upgrade} "$1"
+                }
                 ;;
         *) packages+=("$arg");;
     esac; done
