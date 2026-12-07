@@ -56,15 +56,18 @@ sys.exit(not installed or Version(installed) < Version(package["latest"]))
 
 _install() {
     unset _installed_now
-    local pip_list reinstall
+    local pip_list
     declare -a packages not_installed
-    status_cmd() { dpkg -s "$1" | grep -E 'Status.*installed' > /dev/null; }
-    install_cmd() { apt-get install -y --no-remove ${reinstall:+--reinstall} "$1"; }
+    status_cmd() {
+        [[ $(dpkg-query -W -f='${db:Status-Status}' "$1") == installed ]]
+    }
+    install_cmd() { apt-get install -y --no-remove "$1"; }
 
     for arg; do case $arg in
         --collection=*) local collection=${arg#*=};;
         --use-opt) local use_opt=1;;
-        --deb-from-distrib) local deb_from_distrib=1; reinstall=$_reinstall;;
+        --deb-from-distrib) local deb_from_distrib=1;;
+        --upgrade) local upgrade_apt=1;;
         --snap) status_cmd() { snap list "$1"; }
                 install_cmd() { snap install --classic "$1"; }
                 ;;
@@ -82,14 +85,22 @@ _install() {
     esac; done
     _is_master && unset use_opt
     for pkg in "${packages[@]}"; do
-        local pkg_name="$pkg"
+        local pkg_name="$pkg" available_version=
         if [[ $deb_from_distrib ]]; then
             pattern="$pkg*"
             pkg=$(find "$DISTRIB" -name "$pattern" | tail -1)
             [[ "$pkg" ]] || _err "Package $DISTRIB/$pattern is not found"
             pkg_name=$(dpkg-deb --field "$pkg" Package)
+            if [[ $_reinstall ]]; then
+                available_version=$(dpkg-deb --field "$pkg" Version)
+            fi
+        elif [[ $upgrade_apt ]]; then
+            available_version=$(LC_ALL=C apt-cache policy "$pkg_name" |
+                awk '$1 == "Candidate:" && $2 != "(none)" { print $2 }')
         fi
-        if [[ ! $reinstall ]] && status_cmd "$pkg_name" > /dev/null 2>&1; then
+        if status_cmd "$pkg_name" > /dev/null 2>&1 &&
+            { [[ -z $available_version ]] || dpkg --compare-versions \
+                "$(dpkg-query -W -f='${Version}' "$pkg_name")" ge "$available_version"; }; then
             if [[ -z "$collection" ]]; then
                 _log "Package $MAGENTA$pkg_name$WHITE is already installed"
             fi
@@ -161,7 +172,7 @@ _reinstall_file() {
             _err "Package $MAGENTA$package$RED does not contain $BLUE$file$RED"
         fi
         if [[ -f "$file" ]]; then
-            if ( set -x; colordiff "$file" "$dir$file" ); then
+            if ( set -x; colordiff "$dir$file" "$file" ); then
                 _log "File $BLUE$file$WHITE coincides with the original one"
                 exit 0
             else

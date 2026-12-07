@@ -8,7 +8,7 @@ print_help() {
     cat << EOF
 Usage: ./$(basename "$0") [<options>]
 Options:
-  -r, --reinstall         Restore config files and update pip/local deb packages
+  -r, --reinstall         Restore config files and update pip/proprietary packages
   -h, --help              Print this help
 EOF
     exit 1
@@ -572,7 +572,7 @@ install_proprietary_software() {
         curl -s https://keys.anydesk.com/repos/DEB-GPG-KEY -o /etc/apt/trusted.gpg.d/anydesk.asc
         apt-get update
     fi
-    _install anydesk
+    _install ${_reinstall:+--upgrade} anydesk
 }
 
 activate_opt_software() {
