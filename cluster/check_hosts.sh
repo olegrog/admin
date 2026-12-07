@@ -28,6 +28,21 @@ esac; done
 
 declare -r DISK_FREESPACE_THRESHOLD=50 # Gb
 
+check_shared_config() {
+    local host issue master
+    master=$(hostname)
+    _log "Check access to $BLUE$CONFIG$WHITE"
+    [[ -d $CONFIG ]] || _warn "$BLUE$CONFIG$RED is unavailable on $GREEN$master$RED"
+    while read -r host issue; do
+        _warn "$issue on $GREEN$host$RED"
+    done < <(pdsh -x "$master" "
+        if test /opt -ef /mnt/opt && mountpoint -q /opt; then
+            echo '/opt is covered by a temporary bind mount from /mnt/opt'
+        elif test \"\$(stat -f -c %T '$CONFIG/.' 2>/dev/null)\" != nfs; then
+            echo 'Shared configuration directory $CONFIG is unavailable over NFS'
+        fi" | sed 's/: / /')
+}
+
 check_free_space() {
     local host free_space
     _log "Check whether enough disk space is available"
@@ -144,6 +159,7 @@ check_snap()
 }
 
 _check_host_reachability
+check_shared_config
 check_free_space
 check_drivers
 check_systemd
@@ -155,6 +171,8 @@ check_snap
 if [[ "$_nwarnings" -gt 0 && ! $fix ]]; then
     _topic "$_nwarnings check(s) failed. Try to run with -f"
     exit "$_nwarnings"
+elif [[ "$_nwarnings" -gt 0 ]]; then
+    _topic "$_nwarnings check(s) reported issues"
 else
     _topic "All checks passed"
 fi
