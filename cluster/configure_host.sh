@@ -117,6 +117,12 @@ EOF
 configure_autofs() {
     _topic "Configure autofs over NFS"
     local nfs_mounts=(opt home)
+
+    # A leftover package-installation bind mount hides the NFS mounts under /opt.
+    while [[ /opt -ef /mnt/opt ]] && mountpoint -q /opt; do
+        _log "Unmount the temporary bind mount over $BLUE/opt$WHITE"
+        umount /opt || _err "Failed to unmount the temporary bind mount over $BLUE/opt$RED"
+    done
     _install nfs-common autofs
     for dir in "${nfs_mounts[@]}"; do
         _append /etc/auto.master "$(printf '%-8s%s\n' "/$dir" "/etc/auto.$dir --timeout=100000")"
