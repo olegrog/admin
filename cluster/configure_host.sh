@@ -543,6 +543,47 @@ install_software_on_master_host() {
     chmod +x "$spack_cron"
 }
 
+configure_anydesk_repository() (
+    local key=/etc/apt/keyrings/keys.anydesk.com.asc
+    local sources=/etc/apt/sources.list.d/anydesk-stable.sources
+    local legacy_list=${sources%.sources}.list
+    local legacy_key=/etc/apt/trusted.gpg.d/anydesk.asc
+    local armor='-----BEGIN PGP PUBLIC KEY BLOCK-----'
+    local tmp changed
+    local -a entry=(
+        'Types: deb'
+        'URIs: https://deb.anydesk.com'
+        'Suites: all'
+        'Components: main'
+        "Signed-By: $key"
+    )
+
+    if ! grep -Fxq -e "$armor" "$key" 2>/dev/null; then
+        install -d -m 0755 "${key%/*}"
+        tmp=$(mktemp "$key.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        curl -fsSL --retry 2 --retry-all-errors --max-time 20 \
+            https://keys.anydesk.com/repos/DEB-GPG-KEY -o "$tmp" ||
+            _err "Failed to download the AnyDesk APT signing key"
+        grep -Fxq -e "$armor" "$tmp" || _err "Invalid AnyDesk APT signing key"
+        chmod 0644 "$tmp"
+        mv "$tmp" "$key"
+        changed=1
+    fi
+
+    if ! cmp -s <(sed '/^#/d' "$sources" 2>/dev/null) <(printf '%s\n' "${entry[@]}"); then
+        rm -f "$sources"
+        _append "$sources" "${entry[@]}"
+    fi
+    if [[ -e $legacy_list || -e $legacy_key ]]; then
+        rm -f "$legacy_list" "$legacy_key"
+        changed=1
+    fi
+    if [[ $changed || $_modified ]]; then
+        apt-get update
+    fi
+)
+
 # For software installed to /opt from deb packages
 install_proprietary_software() {
     _topic "Install proprietary software"
@@ -566,12 +607,7 @@ install_proprietary_software() {
     _install --use-opt --deb-from-distrib "google-chrome-stable_*_amd64.deb"
 
     ### AnyDesk ###
-    _append /etc/apt/sources.list.d/anydesk-stable.list \
-        "deb http://deb.anydesk.com/ all main"
-    if [[ $_modified ]]; then
-        curl -s https://keys.anydesk.com/repos/DEB-GPG-KEY -o /etc/apt/trusted.gpg.d/anydesk.asc
-        apt-get update
-    fi
+    configure_anydesk_repository
     _install ${_reinstall:+--upgrade} anydesk
 }
 
