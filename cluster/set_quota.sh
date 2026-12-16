@@ -24,6 +24,7 @@ print_quota_report() (
     printf 'User quotas on %s\n' "$dir"
     xfs_quota -x -c 'report -ubih -N' "$dir" |
         gawk -v FPAT='[[][^]]*[]]|[^[:space:]]+' -v OFS='\t' 'NF { $1 = $1; print }' |
+        sort -s -t $'\t' -k2,2hr |
         column -t -s $'\t' -N "$columns" -R 2,3,4,5,7,8,9,10
 )
 
