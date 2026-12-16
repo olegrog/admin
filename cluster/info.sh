@@ -62,9 +62,9 @@ fi
 if [[ ${#topics[@]} -eq 0 || ${topics[cpu]} ]]; then
     echo; _topic "CPU status"
 
-    printf "%25s %13s | %9s | %5s | %8s | %10s | %s\n" \
+    printf "%25s %13s | %15s | %5s | %8s | %10s | %s\n" \
         processor_name cores family load temp memory uptime
-    printf -- '-%.0s' $(seq 90); printf '\n'
+    printf -- '-%.0s' $(seq 96); printf '\n'
     pdsh "$(dirname "$0")/cpustat.sh" | awk '
 {
     n = split($0, a, " ", b)

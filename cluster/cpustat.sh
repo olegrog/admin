@@ -7,12 +7,18 @@ total_load=$(ps -A -o pcpu | tail -n+2 | paste -sd+ | bc)
 ncpu=$(nproc --all)
 ncores=$(lscpu -b -p=Core,Socket | grep -v '^#' | sort -u | wc -l)
 
-name=$(lscpu | sed -nr '/Model name/ s/.*:\s*(.*) @ .*/\1/p' | sed 's/ CPU//;s/([RTM]*)//g' | awk '{
+name=$(lscpu | sed '
+    /^Model name:/!d
+    s/^Model name:[[:space:]]*//
+    s/ @ .*//
+    s/ CPU//
+    s/([RTM]*)//g
+' | awk '{
     printf "%s%-25s%s%3s%s\n", "'"$BLUE"'", $0, "'"$WHITE"'", "'"$ncores"'", "'"$NC"'"
 }')
 
 pmu=$(cat /sys/devices/cpu/caps/pmu_name | awk '{
-    printf "%s%9s%s\n", "'"$CYAN"'", $0, "'"$NC"'"
+    printf "%s%15s%s\n", "'"$CYAN"'", $0, "'"$NC"'"
 }')
 
 load=$(echo | awk '{
