@@ -426,7 +426,7 @@ install_software() {
         htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat lastlog2 \
         lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
     # Configure pdsh
-    _append /etc/environment "export PDSH_RCMD_TYPE=ssh" "export WCOLL=$CONFIG/hosts"
+    _append /etc/environment "PDSH_RCMD_TYPE=ssh" "WCOLL=$CONFIG/hosts"
     # Enable sysstat data collection
     _append /etc/default/sysstat 'ENABLED="true"'
     [[ $_modified ]] && _restart_daemon sysstat
