@@ -105,6 +105,13 @@ EOF
         DEBIAN_FRONTEND=noninteractive pam-auth-update
         _is_modified=1
     fi
+    # GDM greeter UID lookup failure (Ubuntu 26.04): https://bugs.launchpad.net/bugs/2172198
+    local passwd_cache='^([[:blank:]]*enable-cache[[:blank:]]+passwd[[:blank:]]+)yes\b'
+    if [[ -f /etc/nscd.conf ]] && grep -Eq "$passwd_cache" /etc/nscd.conf; then
+        _log "Disable the ${CYAN}nscd$WHITE passwd cache"
+        sed -i -E "s/$passwd_cache/\1no/" /etc/nscd.conf
+        _is_modified=1
+    fi
     [[ -z "$(_get_hosts)" ]] && _err "LDAP databases are not included in NSS lookups"
     [[ $_is_modified ]] && _restart_daemon nscd
     if [[ $(awk -F: '$3 >= 1000' /etc/passwd | wc -l) -eq 1 ]]; then
