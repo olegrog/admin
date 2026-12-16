@@ -54,8 +54,9 @@ check_free_space() {
 }
 
 check_drivers() {
+    local host
     _log "Check ${CYAN}NVidia$WHITE drivers"
-    for line in $(pdsh -w "$(_gpu_hosts)" 'nvidia-smi > /dev/null || echo $?' | sed 's/:.*//'); do
+    for host in $(pdsh -w "$(_gpu_hosts)" 'nvidia-smi > /dev/null || echo $?' | sed 's/:.*//'); do
         _warn "NVidia drivers does not work on $GREEN$host$RED"
     done
 }
