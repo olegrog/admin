@@ -346,27 +346,39 @@ _update_ssh_known_hosts() {
     local hosts=("$@")
     local home; home=$(_get_home "$user")
     local known_hosts="$home/.ssh/known_hosts"
-    local line hostnames ip_address
-    touch "$known_hosts"
+    local host hostname line hostnames ip_address size
+    # Reuse the scan when adding the same host to multiple users' files.
+    declare -gA _ssh_host_keys
+    touch "$known_hosts" || return 1
     for host in "${hosts[@]}"; do
-        read -r -a hostnames < <(getent -s ldap hosts "$host")
+        read -r -a hostnames < <(getent -s ldap hosts "$host") \
+            || _err "Cannot look up SSH host $GREEN$host$RED in LDAP"
         ip_address=${hostnames[0]}
-        line=$(ssh-keyscan -q -t ecdsa-sha2-nistp256 "$ip_address") \
-            || _err "Cannot get SSH host key for $GREEN$host$RED"
+        line=${_ssh_host_keys[$ip_address]}
+        if [[ ! $line ]]; then
+            line=$(ssh-keyscan -q -t ecdsa-sha2-nistp256 "$ip_address") \
+                || _err "Cannot get SSH host key for $GREEN$host$RED"
+            _ssh_host_keys[$ip_address]=$line
+        fi
         if grep -Fq "$line" "$known_hosts"; then
             _warn "Remove the fingerprint of $GREEN$host$RED in $BLUE$known_hosts$RED"
             # Iterate over both ip and hostname
             for hostname in "${hostnames[@]}"; do
-                ssh-keygen -R "$hostname" -f "$known_hosts" > /dev/null 2>&1
+                ssh-keygen -R "$hostname" -f "$known_hosts" > /dev/null || return 1
             done
         fi
-        _log "Add the fingerprint of $GREEN$host$WHITE to $BLUE$known_hosts$WHITE"
         # Iterate over both ip and hostname
+        size=$(stat -c %s "$known_hosts") || return 1
         for hostname in "${hostnames[@]}"; do
-            printf '%s %s\n' "$hostname" "${line#* }" >> "$known_hosts"
+            if ! printf '%s %s\n' "$hostname" "${line#* }" >> "$known_hosts"; then
+                # Discard any partial write caused by a full filesystem or quota.
+                truncate -s "$size" "$known_hosts"
+                _err "Failed to write to $BLUE$known_hosts$RED"
+            fi
         done
+        _log "Add the fingerprint of $GREEN$host$WHITE to $BLUE$known_hosts$WHITE"
     done
-    rm -f "$known_hosts.old"
+    rm -f "$known_hosts.old" || return 1
     chown "$user":"$(id -g "$user")" "$known_hosts"
 }
 

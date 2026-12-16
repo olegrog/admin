@@ -33,8 +33,10 @@ add_ldap_record() {
 
 update_ssh_known_hosts() {
     _topic "Register fingerprint of the SSH server"
+    local user
     for user in root $(_get_users); do
-        _update_ssh_known_hosts "$user" "$host"
+        _update_ssh_known_hosts "$user" "$host" \
+            || _err "Cannot update SSH known_hosts for $GREEN$user$RED"
     done
 }
 
