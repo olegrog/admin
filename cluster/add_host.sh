@@ -51,6 +51,9 @@ update_configs() {
     if grep -Fq "NodeName=$host" "$slurm"; then
         _warn "Host $GREEN$host$RED is already registered in SLURM"
     else
+        _log "Start ${CYAN}slurmd$WHITE on $GREEN$host$WHITE"
+        ssh -n "$host" systemctl start slurmd \
+            || _err "Cannot start ${CYAN}slurmd$RED on $GREEN$host$RED"
         _log "Add $GREEN$host$WHITE to the SLURM config"
         cp "$slurm" "$slurm~"
         # Define a new NodeName
