@@ -4,14 +4,15 @@ set -eo pipefail
 # shellcheck source=./common.sh
 source "$(dirname "$0")/common.sh"
 
-[[ $# -eq 2 ]] || { echo "Usage: ./$(basename "$0") <host> <ip>"; exit 1; }
+[[ $# -eq 1 ]] || { echo "Usage: ./$(basename "$0") <ip>"; exit 1; }
 [[ $EUID -eq 0 ]] || _err "Run with sudo"
 _is_master || _err "Run from the master host"
 
-host=$1
-ip=$2
+ip=$1
 
-nc -z -w 2 "$ip" 22 || _err "Host $GREEN$ip$RED is not reachable"
+nc -nz -w 2 -- "$ip" 22 || _err "Cannot reach SSH at IP address $GREEN$ip$RED"
+host=$(ssh -n "$ip" hostname -s) || _err "Cannot get the hostname of $GREEN$ip$RED over SSH"
+[[ $host =~ ^[a-z]*$ ]] || _err "Invalid hostname from $GREEN$ip$RED"
 
 add_ldap_record() {
     _log "Add an LDAP record"
