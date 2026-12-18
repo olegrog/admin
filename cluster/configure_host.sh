@@ -430,7 +430,7 @@ install_software() {
     debconf-set-selections <<< "postfix postfix/main_mailer_type string 'Internet Site'"
     debconf-set-selections <<< "postfix postfix/mailname string $(hostname).$DOMAIN_NAME"
     _install --collection=Diagnostic \
-        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat lastlog2 \
+        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat lastlog2 powertop \
         lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
     # Configure pdsh
     _append /etc/environment "PDSH_RCMD_TYPE=ssh" "WCOLL=$CONFIG/hosts"
@@ -721,6 +721,9 @@ install_proprietary_software
 activate_opt_software
 disable_unused_services
 fix_system_bugs
+
+_topic "Set the performance power profile"
+powerprofilesctl set performance || _warn "Could not set the performance power profile"
 
 _topic "Update database for mlocate"
 updatedb
