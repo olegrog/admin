@@ -430,10 +430,16 @@ install_software() {
     debconf-set-selections <<< "postfix postfix/main_mailer_type string 'Internet Site'"
     debconf-set-selections <<< "postfix postfix/mailname string $(hostname).$DOMAIN_NAME"
     _install --collection=Diagnostic \
-        htop pdsh clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat lastlog2 powertop \
-        lm-sensors glances sysstat acct linux-tools-"$kernel_version" fio nvtop cpu-x stress-ng
-    # Configure pdsh
+        htop pdsh clustershell clusterssh ncdu nmap mesa-utils mailutils net-tools gpustat \
+        lastlog2 powertop lm-sensors glances sysstat acct linux-tools-"$kernel_version" \
+        fio nvtop cpu-x stress-ng
+    # Configure pdsh and clush using the same host list.
     _append /etc/environment "PDSH_RCMD_TYPE=ssh" "WCOLL=$CONFIG/hosts"
+    _append /etc/clustershell/groups.conf.d/cluster.conf '[cluster]' \
+        "map: test \"\$GROUP\" = all && cat $CONFIG/hosts" "all: cat $CONFIG/hosts" 'list: echo all'
+    if grep -qx 'default: local' /etc/clustershell/groups.conf; then
+        sed -i 's/^default: local$/default: cluster/' /etc/clustershell/groups.conf
+    fi
     # Enable sysstat data collection
     _append /etc/default/sysstat 'ENABLED="true"'
     [[ $_modified ]] && _restart_daemon sysstat
