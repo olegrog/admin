@@ -299,6 +299,32 @@ install_nvidia_drivers() {
         || _warn "NVIDIA driver is not used. Try to reboot"
 }
 
+install_nvidia_container_toolkit() (
+    local repo=https://nvidia.github.io/libnvidia-container
+    local key=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+    local sources=/etc/apt/sources.list.d/nvidia-container-toolkit.list
+    local tmp key_added
+
+    if [[ ! -s $key ]]; then
+        _install gpg
+        tmp=$(mktemp "$key.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        curl -fsSL --retry 2 --max-time 20 "$repo/gpgkey" | gpg --dearmor > "$tmp" ||
+            _err "Failed to fetch the NVIDIA Container Toolkit APT signing key"
+        chmod 0644 "$tmp"
+        mv "$tmp" "$key"
+        key_added=1
+    fi
+
+    _append "$sources" "deb [signed-by=$key] $repo/stable/deb/\$(ARCH) /"
+    if [[ $_modified || $key_added ]] ||
+        ! apt-cache show nvidia-container-toolkit > /dev/null 2>&1; then
+        apt-get update
+    fi
+
+    _install nvidia-container-toolkit
+)
+
 configure_zabbix_server() {
     _topic "Configure Zabbix server"
     _install --collection=Zabbix \
@@ -720,6 +746,7 @@ configure_shell
 configure_hpc
 if _has_gpu; then
     install_nvidia_drivers
+    install_nvidia_container_toolkit
 fi
 install_software
 configure_zabbix
